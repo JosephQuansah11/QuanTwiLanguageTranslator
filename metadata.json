@@ -1,0 +1,6 @@
+{
+  "name": "Asante Twi ASWDC Devotional Script",
+  "description": "Bilingual Asante Twi (ASWDC) devotional script, narration reader, and teleprompter studio based on Matthew 2:13–15.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
