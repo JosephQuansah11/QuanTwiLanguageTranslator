@@ -5,6 +5,7 @@ import {
   buildToneContourPlan,
   convertTwiToEspeakPhonemes,
   DEFAULT_TONE_CALIBRATION,
+  elongateTextVowels,
   stripToneSymbols,
   type LexiconEntry,
   type ToneCalibration,
@@ -230,16 +231,20 @@ export function useTwiSpeech(phonetics: PhoneticsSettings) {
             bypassTones: directOverride?.bypassTones,
           });
       } else if (activeEngine === 'gemini') {
+        const geminiSource =
+          tonePlan.hasCustomTones && tonePlan.spans.some((s) => s.elongation !== 'normal')
+            ? tonePlan.spans.map((s) => elongateTextVowels(s.text, s.elongation)).join(' ')
+            : tonePlan.cleanText;
         payloadText =
           directOverride?.geminiText ??
-          buildSpokenTwiText(tonePlan.cleanText, phoneticsRef.current);
+          buildSpokenTwiText(geminiSource, phoneticsRef.current);
       }
 
       const pitchValue = PITCH_REGISTER_MAP[activeRegister].pitch;
       const spanSignature =
         tonePlan.hasCustomTones && !directOverride?.bypassTones
           ? `${tonePlan.calibration.smoothness}:${tonePlan.spans
-              .map((s) => `${s.text}@${Math.round(s.pitchPct)}`)
+              .map((s) => `${s.text}@${Math.round(s.pitchPct)}x${s.durationScale.toFixed(2)}`)
               .join('|')}`
           : 'flat';
 
@@ -261,11 +266,17 @@ export function useTwiSpeech(phonetics: PhoneticsSettings) {
 
       const promise = (async () => {
         let endpoint = '/api/tts-mms';
+        const serializedSpans = tonePlan.hasCustomTones
+          ? tonePlan.spans.map((s) => ({
+              text: s.text,
+              pitchPct: s.pitchPct,
+              durationScale: s.durationScale,
+            }))
+          : [];
+
         let body: Record<string, unknown> = {
           text: payloadText,
-          toneSpans: tonePlan.hasCustomTones
-            ? tonePlan.spans.map((s) => ({ text: s.text, pitchPct: s.pitchPct }))
-            : [],
+          toneSpans: serializedSpans,
           smoothness: tonePlan.calibration.smoothness,
         };
 
@@ -274,9 +285,7 @@ export function useTwiSpeech(phonetics: PhoneticsSettings) {
           body = {
             text: payloadText,
             lengthScale: rateRef.current > 1 ? 0.9 : rateRef.current < 1 ? 1.15 : 1.0,
-            toneSpans: tonePlan.hasCustomTones
-              ? tonePlan.spans.map((s) => ({ text: s.text, pitchPct: s.pitchPct }))
-              : [],
+            toneSpans: serializedSpans,
             smoothness: tonePlan.calibration.smoothness,
           };
         } else if (activeEngine === 'espeak') {
@@ -298,9 +307,14 @@ export function useTwiSpeech(phonetics: PhoneticsSettings) {
             .filter((s) => s.tone === 'L')
             .map((s) => s.text)
             .slice(0, 6);
+          const longTargets = tonePlan.spans
+            .filter((s) => s.elongation !== 'normal')
+            .map((s) => s.text)
+            .slice(0, 6);
           const toneGuidance =
-            tonePlan.hasCustomTones && (highTargets.length > 0 || lowTargets.length > 0)
-              ? ` Honor Asante Twi pitch contour: raise pitch clearly on [${highTargets.join(', ') || 'high syllables'}] and lower pitch warmly on [${lowTargets.join(', ') || 'low syllables'}].`
+            tonePlan.hasCustomTones &&
+            (highTargets.length > 0 || lowTargets.length > 0 || longTargets.length > 0)
+              ? ` Honor Asante Twi pitch and vowel length: raise pitch clearly on [${highTargets.join(', ') || 'none'}], lower pitch warmly on [${lowTargets.join(', ') || 'none'}], and elongate/hold vowels smoothly on [${longTargets.join(', ') || 'none'}].`
               : '';
 
           const style = phoneticsRef.current.enabled
@@ -411,31 +425,41 @@ export function useTwiSpeech(phonetics: PhoneticsSettings) {
           tonePlan.spans.length > 0 &&
           tonePlan.spans.length <= 28;
 
-        const chunks: { text: string; pitch: number }[] = [];
+        const chunks: { text: string; pitch: number; rateMultiplier: number }[] = [];
         if (useTonalChunks) {
           let currentPitch = tonePlan.spans[0].pitchPct;
+          let currentScale = tonePlan.spans[0].durationScale;
           let bucket: string[] = [];
           const flushChunk = () => {
             if (bucket.length === 0) return;
             const phrase = bucket.join(' ');
             const spoken = buildSpokenTwiText(phrase, phoneticsRef.current);
             const pitch = Math.min(1.85, Math.max(0.45, 1 + currentPitch / 100));
-            chunks.push({ text: spoken, pitch });
+            const rateMultiplier = Math.min(1.2, Math.max(0.35, 1 / Math.max(0.8, currentScale)));
+            chunks.push({ text: spoken, pitch, rateMultiplier });
             bucket = [];
           };
           for (const span of tonePlan.spans) {
-            if (Math.abs(span.pitchPct - currentPitch) >= 3) {
+            if (
+              Math.abs(span.pitchPct - currentPitch) >= 3 ||
+              Math.abs(span.durationScale - currentScale) >= 0.1
+            ) {
               flushChunk();
               currentPitch = span.pitchPct;
+              currentScale = span.durationScale;
             }
-            bucket.push(span.text);
+            bucket.push(
+              span.elongation !== 'normal'
+                ? elongateTextVowels(span.text, span.elongation)
+                : span.text
+            );
           }
           flushChunk();
         } else {
           const spokenText =
             directOverride?.geminiText ??
             buildSpokenTwiText(tonePlan.cleanText, phoneticsRef.current);
-          chunks.push({ text: spokenText, pitch: 1 });
+          chunks.push({ text: spokenText, pitch: 1, rateMultiplier: 1 });
         }
 
         const speakChunk = (chunkIdx: number) => {
@@ -460,7 +484,7 @@ export function useTwiSpeech(phonetics: PhoneticsSettings) {
           }
 
           const utterance = new SpeechSynthesisUtterance(chunk.text);
-          utterance.rate = rateRef.current;
+          utterance.rate = Math.min(2.0, Math.max(0.35, rateRef.current * chunk.rateMultiplier));
           utterance.pitch = chunk.pitch;
           if (chosen) utterance.voice = chosen;
 

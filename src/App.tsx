@@ -113,6 +113,7 @@ export default function App() {
       espeak: rule.espeak?.trim() || cueToEspeakPhonemes(rule.phonetic),
       syllables: rule.syllables,
       tones: rule.tones,
+      elongations: rule.elongations,
       note: rule.note?.trim() || undefined,
     };
     const next = [

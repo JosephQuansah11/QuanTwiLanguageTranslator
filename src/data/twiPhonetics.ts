@@ -1,16 +1,21 @@
 export type ToneLevel = 'H' | 'M' | 'L';
+export type ElongationLevel = 'normal' | 'long' | 'extra';
 
 export interface ToneCalibration {
   highPct: number;
   midPct: number;
   lowPct: number;
+  longScale: number;
+  extraScale: number;
   smoothness: 'crisp' | 'smooth' | 'slow';
 }
 
 export interface ToneContourSpan {
   text: string;
   pitchPct: number;
+  durationScale: number;
   tone: ToneLevel;
+  elongation: ElongationLevel;
 }
 
 export interface LexiconEntry {
@@ -20,6 +25,7 @@ export interface LexiconEntry {
   espeak?: string;
   syllables?: string[];
   tones?: ToneLevel[];
+  elongations?: ElongationLevel[];
   note?: string;
 }
 
@@ -55,10 +61,24 @@ export const TONE_LABEL_MAP: Record<ToneLevel, string> = {
   L: 'Lower',
 };
 
+export const ELONGATION_SYMBOL_MAP: Record<ElongationLevel, string> = {
+  normal: '',
+  long: 'ː',
+  extra: 'ːː',
+};
+
+export const ELONGATION_LABEL_MAP: Record<ElongationLevel, string> = {
+  normal: '1x',
+  long: 'ː Long',
+  extra: 'ːː Extra',
+};
+
 export const DEFAULT_TONE_CALIBRATION: ToneCalibration = {
   highPct: 24,
   midPct: 0,
   lowPct: -20,
+  longScale: 1.55,
+  extraScale: 2.3,
   smoothness: 'smooth',
 };
 
@@ -70,17 +90,38 @@ export const TONE_CALIBRATION_PRESETS: {
   {
     id: 'subtle',
     label: 'Subtle Natural',
-    calibration: { highPct: 14, midPct: 0, lowPct: -12, smoothness: 'smooth' },
+    calibration: {
+      highPct: 14,
+      midPct: 0,
+      lowPct: -12,
+      longScale: 1.35,
+      extraScale: 1.85,
+      smoothness: 'smooth',
+    },
   },
   {
     id: 'standard',
     label: 'Standard Twi',
-    calibration: { highPct: 24, midPct: 0, lowPct: -20, smoothness: 'smooth' },
+    calibration: {
+      highPct: 24,
+      midPct: 0,
+      lowPct: -20,
+      longScale: 1.55,
+      extraScale: 2.3,
+      smoothness: 'smooth',
+    },
   },
   {
     id: 'expressive',
     label: 'Expressive Drill',
-    calibration: { highPct: 34, midPct: 0, lowPct: -28, smoothness: 'slow' },
+    calibration: {
+      highPct: 34,
+      midPct: 0,
+      lowPct: -28,
+      longScale: 1.8,
+      extraScale: 2.75,
+      smoothness: 'slow',
+    },
   },
 ];
 
@@ -476,11 +517,17 @@ export function loadToneCalibration(): ToneCalibration {
     const lowPct = Number.isFinite(Number(parsed.lowPct))
       ? Math.min(-6, Math.max(-38, Number(parsed.lowPct)))
       : DEFAULT_TONE_CALIBRATION.lowPct;
+    const longScale = Number.isFinite(Number(parsed.longScale))
+      ? Math.min(2.4, Math.max(1.15, Number(parsed.longScale)))
+      : DEFAULT_TONE_CALIBRATION.longScale;
+    const extraScale = Number.isFinite(Number(parsed.extraScale))
+      ? Math.min(3.4, Math.max(1.6, Number(parsed.extraScale)))
+      : DEFAULT_TONE_CALIBRATION.extraScale;
     const smoothness =
       parsed.smoothness === 'crisp' || parsed.smoothness === 'smooth' || parsed.smoothness === 'slow'
         ? parsed.smoothness
         : DEFAULT_TONE_CALIBRATION.smoothness;
-    return { highPct, midPct, lowPct, smoothness };
+    return { highPct, midPct, lowPct, longScale, extraScale, smoothness };
   } catch {
     return DEFAULT_TONE_CALIBRATION;
   }
@@ -500,8 +547,17 @@ export function toneLevelToPitchPct(tone: ToneLevel, cal: ToneCalibration): numb
   return cal.midPct;
 }
 
+export function elongationToDurationScale(
+  elongation: ElongationLevel,
+  cal: ToneCalibration
+): number {
+  if (elongation === 'long') return cal.longScale ?? DEFAULT_TONE_CALIBRATION.longScale;
+  if (elongation === 'extra') return cal.extraScale ?? DEFAULT_TONE_CALIBRATION.extraScale;
+  return 1.0;
+}
+
 export function stripToneSymbols(text: string): string {
-  return text.replace(/[↑→↓·]/g, '').replace(/\s+/g, ' ').trim();
+  return text.replace(/[↑→↓·ː]/g, '').replace(/\s+/g, ' ').trim();
 }
 
 const TWI_VOWELS = new Set(['a', 'e', 'ɛ', 'i', 'o', 'ɔ', 'u']);
@@ -538,7 +594,7 @@ function isTwiVowelChar(ch: string): boolean {
  * Splits an Asante Twi word into natural Akan syllables (CV, V, or syllabic nasal).
  */
 export function splitTwiSyllables(word: string): string[] {
-  const clean = word.replace(/[↑→↓·"'“”‘’()[\],.!?;:—–]/g, '').trim();
+  const clean = word.replace(/[↑→↓·ː"'“”‘’()[\],.!?;:—–]/g, '').trim();
   if (!clean) return [];
 
   const syllables: string[] = [];
@@ -616,10 +672,25 @@ export function autoGeneratePhoneticCue(twiWord: string, tones?: ToneLevel[]): s
     .join('-');
 }
 
-export function formatWordWithToneSymbols(syllables: string[], tones: ToneLevel[]): string {
+export function formatWordWithToneSymbols(
+  syllables: string[],
+  tones: ToneLevel[],
+  elongations?: ElongationLevel[]
+): string {
   return syllables
-    .map((syl, idx) => `${TONE_SYMBOL_MAP[tones[idx] ?? 'M']}${syl}`)
+    .map(
+      (syl, idx) =>
+        `${TONE_SYMBOL_MAP[tones[idx] ?? 'M']}${syl}${ELONGATION_SYMBOL_MAP[elongations?.[idx] ?? 'normal']}`
+    )
     .join('·');
+}
+
+export function elongateTextVowels(text: string, level: ElongationLevel): string {
+  if (level === 'normal') return text;
+  const repeats = level === 'extra' ? 3 : 2;
+  const m = text.match(/([aeɛioɔuAEƐIOƆU])([^aeɛioɔuAEƐIOƆU]*)$/);
+  if (!m || m.index === undefined) return text;
+  return `${text.slice(0, m.index)}${m[1].repeat(repeats)}${m[2]}`;
 }
 
 function escapeRegExp(str: string): string {
@@ -771,8 +842,8 @@ function symbolToTone(sym: string): ToneLevel {
 }
 
 /**
- * Parses inline tone-marked Twi text (e.g. "↑Sɔ·↓re fa ↓abɔfra") and merges
- * saved lexicon syllable/word tone patterns into concrete ToneContourSpans.
+ * Parses inline tone-marked and elongated Twi text (e.g. "↑Sɔː·↓re fa ↓abɔfra")
+ * and merges saved lexicon syllable/word tone & elongation patterns into ToneContourSpans.
  */
 export function buildToneContourPlan(
   text: string,
@@ -792,7 +863,17 @@ export function buildToneContourPlan(
   if (options.enabled === false) {
     return {
       cleanText,
-      spans: cleanText ? [{ text: cleanText, pitchPct: 0, tone: 'M' }] : [],
+      spans: cleanText
+        ? [
+            {
+              text: cleanText,
+              pitchPct: 0,
+              durationScale: 1,
+              tone: 'M',
+              elongation: 'normal',
+            },
+          ]
+        : [],
       hasCustomTones: false,
     };
   }
@@ -808,21 +889,31 @@ export function buildToneContourPlan(
   let hasCustomTones = false;
 
   for (const rawToken of rawTokens) {
-    // Check if token contains inline tone symbols (↑, →, ↓)
-    if (/[↑→↓]/.test(rawToken)) {
+    // Check if token contains inline tone or elongation symbols (↑, →, ↓, ː)
+    if (/[↑→↓ː]/.test(rawToken)) {
       hasCustomTones = true;
-      const pieces = rawToken.split(/([↑→↓])/).filter((p) => p !== '' && p !== '·');
-      let currentTone: ToneLevel = 'M';
-      for (const piece of pieces) {
-        if (piece === '↑' || piece === '→' || piece === '↓') {
-          currentTone = symbolToTone(piece);
-        } else {
-          const cleanPiece = piece.replace(/·/g, '');
+      const dotParts = rawToken.split('·').filter(Boolean);
+      for (const part of dotParts) {
+        const subChunks = part.split(/(?=[↑→↓])/).filter(Boolean);
+        for (const sub of subChunks) {
+          let tone: ToneLevel = 'M';
+          let rest = sub;
+          if (rest.startsWith('↑') || rest.startsWith('→') || rest.startsWith('↓')) {
+            tone = symbolToTone(rest[0]);
+            rest = rest.slice(1);
+          }
+          let elongation: ElongationLevel = 'normal';
+          if (rest.includes('ːː')) elongation = 'extra';
+          else if (rest.includes('ː')) elongation = 'long';
+
+          const cleanPiece = rest.replace(/ː/g, '').trim();
           if (cleanPiece) {
             spans.push({
               text: cleanPiece,
-              pitchPct: toneLevelToPitchPct(currentTone, cal),
-              tone: currentTone,
+              pitchPct: toneLevelToPitchPct(tone, cal),
+              durationScale: elongationToDurationScale(elongation, cal),
+              tone,
+              elongation,
             });
           }
         }
@@ -830,48 +921,53 @@ export function buildToneContourPlan(
       continue;
     }
 
-    // No inline tone symbol: check trained lexicon for this word
+    // No inline symbol: check trained lexicon for this word
     const strippedPunct = rawToken.replace(/^[“"'‘(]+|[”"'’),.!?;:—–]+$/g, '');
     const lex = lexiconMap.get(strippedPunct.toLowerCase());
 
-    if (lex?.tones && lex.tones.length > 0) {
+    const hasLexTones = Boolean(lex?.tones && lex.tones.length > 0);
+    const hasLexElong = Boolean(lex?.elongations && lex.elongations.some((e) => e !== 'normal'));
+
+    if (lex && (hasLexTones || hasLexElong)) {
       hasCustomTones = true;
-      if (lex.tones.length === 1) {
-        const tone = lex.tones[0];
+      const syllables =
+        lex.syllables && lex.syllables.length > 0
+          ? lex.syllables
+          : splitTwiSyllables(strippedPunct);
+
+      const toneLen = lex.tones?.length ?? 0;
+      const elongLen = lex.elongations?.length ?? 0;
+
+      if (syllables.length > 1 && (toneLen === syllables.length || elongLen === syllables.length)) {
+        syllables.forEach((syl, sIdx) => {
+          const tone = lex.tones?.[sIdx] ?? lex.tones?.[0] ?? 'M';
+          const elongation = lex.elongations?.[sIdx] ?? lex.elongations?.[0] ?? 'normal';
+          spans.push({
+            text: syl,
+            pitchPct: toneLevelToPitchPct(tone, cal),
+            durationScale: elongationToDurationScale(elongation, cal),
+            tone,
+            elongation,
+          });
+        });
+      } else {
+        const tone = lex.tones?.[0] ?? 'M';
+        const elongation = lex.elongations?.[0] ?? 'normal';
         spans.push({
           text: rawToken,
           pitchPct: toneLevelToPitchPct(tone, cal),
+          durationScale: elongationToDurationScale(elongation, cal),
           tone,
+          elongation,
         });
-      } else {
-        const syllables =
-          lex.syllables && lex.syllables.length === lex.tones.length
-            ? lex.syllables
-            : splitTwiSyllables(strippedPunct);
-
-        if (syllables.length === lex.tones.length) {
-          syllables.forEach((syl, sIdx) => {
-            const tone = lex.tones![sIdx];
-            spans.push({
-              text: syl,
-              pitchPct: toneLevelToPitchPct(tone, cal),
-              tone,
-            });
-          });
-        } else {
-          const avgTone = lex.tones[0];
-          spans.push({
-            text: rawToken,
-            pitchPct: toneLevelToPitchPct(avgTone, cal),
-            tone: avgTone,
-          });
-        }
       }
     } else {
       spans.push({
         text: rawToken,
         pitchPct: toneLevelToPitchPct('M', cal),
+        durationScale: 1.0,
         tone: 'M',
+        elongation: 'normal',
       });
     }
   }
@@ -939,6 +1035,13 @@ function formatPitchTag(pct: number): string {
   return clamped >= 0 ? `+${clamped}%` : `${clamped}%`;
 }
 
+function lengthenEspeakPhonemeVowel(phoneme: string, durationScale: number): string {
+  if (durationScale < 1.25 || phoneme.includes(':')) return phoneme;
+  const m = phoneme.match(/[aeiouEO](?=[^aeiouEO]*$)/);
+  if (!m || m.index === undefined) return phoneme;
+  return `${phoneme.slice(0, m.index + 1)}:${phoneme.slice(m.index + 1)}`;
+}
+
 function compileClauseToPhonemes(
   clauseText: string,
   lexiconMap: Map<string, LexiconEntry>,
@@ -950,23 +1053,32 @@ function compileClauseToPhonemes(
   const words = clauseText.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return '';
 
-  const chunks: { phoneme: string; pitchPct: number | null; rawWord: string }[] = [];
+  const chunks: {
+    phoneme: string;
+    pitchPct: number | null;
+    durationScale: number;
+    rawWord: string;
+  }[] = [];
   let hasPhonemes = false;
 
   for (let idx = 0; idx < words.length; idx++) {
     const rawWord = words[idx];
-    const hasInlineTone = respectTones && /[↑→↓]/.test(rawWord);
+    const hasInlineSymbol = respectTones && /[↑→↓ː]/.test(rawWord);
     const cleanToken = stripToneSymbols(rawWord).replace(/^["“”'‘(]+|["“”'’)]+$/g, '');
     if (!cleanToken) continue;
 
-    // Determine dominant word-level pitch offset if inline tone or trained word tone is present
     let pitchPct: number | null = null;
-    if (hasInlineTone) {
+    let durationScale = 1.0;
+
+    if (hasInlineSymbol) {
       const highCount = (rawWord.match(/↑/g) || []).length;
       const lowCount = (rawWord.match(/↓/g) || []).length;
       if (highCount > lowCount) pitchPct = calibration.highPct;
       else if (lowCount > highCount) pitchPct = calibration.lowPct;
-      else pitchPct = calibration.midPct;
+      else if (/[↑→↓]/.test(rawWord)) pitchPct = calibration.midPct;
+
+      if (rawWord.includes('ːː')) durationScale = calibration.extraScale;
+      else if (rawWord.includes('ː')) durationScale = calibration.longScale;
     } else if (respectTones) {
       const lexEntry = lexiconMap.get(cleanToken.toLowerCase());
       if (lexEntry?.tones && lexEntry.tones.length > 0) {
@@ -978,10 +1090,15 @@ function compileClauseToPhonemes(
           pitchPct = toneLevelToPitchPct(lexEntry.tones[0], calibration);
         }
       }
+      if (lexEntry?.elongations && lexEntry.elongations.length > 0) {
+        if (lexEntry.elongations.includes('extra')) durationScale = calibration.extraScale;
+        else if (lexEntry.elongations.includes('long')) durationScale = calibration.longScale;
+      }
     }
 
     const custom = lexiconMap.get(cleanToken.toLowerCase());
-    const customEspeak = custom?.espeak?.trim() || (custom?.phonetic ? cueToEspeakPhonemes(custom.phonetic) : '');
+    const customEspeak =
+      custom?.espeak?.trim() || (custom?.phonetic ? cueToEspeakPhonemes(custom.phonetic) : '');
     let token = '';
 
     if (customEspeak) {
@@ -998,6 +1115,10 @@ function compileClauseToPhonemes(
 
     if (!token) continue;
 
+    if (durationScale > 1.2 && hasPhonemes) {
+      token = lengthenEspeakPhonemeVowel(token, durationScale);
+    }
+
     if (isQuestionEnd && idx === words.length - 1 && hasPhonemes && !token.includes(';')) {
       const m = token.match(/[aeiouEO](?=[^aeiouEO]*$)/);
       if (m && m.index !== undefined) {
@@ -1005,27 +1126,37 @@ function compileClauseToPhonemes(
       }
     }
 
-    chunks.push({ phoneme: token, pitchPct, rawWord: cleanToken });
+    chunks.push({ phoneme: token, pitchPct, durationScale, rawWord: cleanToken });
   }
 
   if (chunks.length === 0) return '';
 
-  const hasPitchOverrides = chunks.some((c) => c.pitchPct !== null && c.pitchPct !== 0);
+  const hasProsodyOverrides = chunks.some(
+    (c) => (c.pitchPct !== null && c.pitchPct !== 0) || c.durationScale > 1.08
+  );
 
   if (hasPhonemes && autoRules) {
-    if (!hasPitchOverrides) {
+    if (!hasProsodyOverrides) {
       return `[[${chunks.map((c) => c.phoneme).join(' ')}]]`;
     }
-    // Group adjacent words sharing identical pitch targets to keep natural coarticulation
     const ssmlGroups: string[] = [];
     let currentPitch: number | null = chunks[0].pitchPct;
+    let currentScale: number = chunks[0].durationScale;
     let bucket: string[] = [];
 
     const flush = () => {
       if (bucket.length === 0) return;
       const body = `[[${bucket.join(' ')}]]`;
+      const attrs: string[] = [];
       if (currentPitch !== null && currentPitch !== 0) {
-        ssmlGroups.push(`<prosody pitch="${formatPitchTag(currentPitch)}">${body}</prosody>`);
+        attrs.push(`pitch="${formatPitchTag(currentPitch)}"`);
+      }
+      if (currentScale > 1.08) {
+        const ratePct = Math.max(42, Math.min(95, Math.round(100 / currentScale)));
+        attrs.push(`rate="${ratePct}%"`);
+      }
+      if (attrs.length > 0) {
+        ssmlGroups.push(`<prosody ${attrs.join(' ')}>${body}</prosody>`);
       } else {
         ssmlGroups.push(body);
       }
@@ -1033,9 +1164,10 @@ function compileClauseToPhonemes(
     };
 
     for (const chunk of chunks) {
-      if (chunk.pitchPct !== currentPitch) {
+      if (chunk.pitchPct !== currentPitch || Math.abs(chunk.durationScale - currentScale) > 0.05) {
         flush();
         currentPitch = chunk.pitchPct;
+        currentScale = chunk.durationScale;
       }
       bucket.push(chunk.phoneme);
     }
@@ -1047,12 +1179,18 @@ function compileClauseToPhonemes(
   return chunks
     .map((chunk) => {
       const custom = lexiconMap.get(chunk.rawWord.toLowerCase());
-      const ep = custom?.espeak?.trim() || (custom?.phonetic ? cueToEspeakPhonemes(custom.phonetic) : '');
+      const ep =
+        custom?.espeak?.trim() || (custom?.phonetic ? cueToEspeakPhonemes(custom.phonetic) : '');
       const spoken = ep ? `[[${ep}]]` : escapeXml(chunk.rawWord);
+      const attrs: string[] = [];
       if (chunk.pitchPct !== null && chunk.pitchPct !== 0) {
-        return `<prosody pitch="${formatPitchTag(chunk.pitchPct)}">${spoken}</prosody>`;
+        attrs.push(`pitch="${formatPitchTag(chunk.pitchPct)}"`);
       }
-      return spoken;
+      if (chunk.durationScale > 1.08) {
+        const ratePct = Math.max(42, Math.min(95, Math.round(100 / chunk.durationScale)));
+        attrs.push(`rate="${ratePct}%"`);
+      }
+      return attrs.length > 0 ? `<prosody ${attrs.join(' ')}>${spoken}</prosody>` : spoken;
     })
     .join(' ');
 }

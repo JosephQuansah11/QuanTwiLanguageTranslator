@@ -13,6 +13,7 @@ export type ToneSmoothness = 'crisp' | 'smooth' | 'slow';
 export interface ToneSpanInput {
   text: string;
   pitchPct: number;
+  durationScale?: number;
 }
 
 interface KasanomaConfig {
@@ -92,7 +93,7 @@ async function getKasanomaEngine() {
 }
 
 function spanTimingWeight(text: string): number {
-  const clean = text.replace(/[↑→↓·\s"'“”‘’()[\],.!?;:—–]/g, '').toLowerCase();
+  const clean = text.replace(/[↑→↓·ː\s"'“”‘’()[\],.!?;:—–]/g, '').toLowerCase();
   if (!clean) return 1.0;
   let weight = 0;
   for (const ch of clean) {
@@ -146,9 +147,8 @@ function findActiveSpeechBounds(
 }
 
 /**
- * Applies a duration-preserving WSOLA time-varying pitch contour across speech spans
- * so Higher (↑), Mid (→), and Lower (↓) tone markers smoothly lift or lower pitch
- * without breaking natural Twi consonant-vowel coarticulation.
+ * Applies unified WSOLA pitch contour modulation (↑/→/↓) and duration stretching (ː/ːː)
+ * across speech spans so both pitch and vowel/syllable length adapt smoothly without artifacts.
  */
 export function applyToneContourToAudio(
   samples: Float32Array,
@@ -158,7 +158,8 @@ export function applyToneContourToAudio(
 ): Float32Array {
   if (samples.length < 512 || spans.length === 0) return samples;
   const hasShift = spans.some((s) => Math.abs(s.pitchPct) >= 2);
-  if (!hasShift) return samples;
+  const hasStretch = spans.some((s) => Math.abs((s.durationScale ?? 1) - 1) >= 0.06);
+  if (!hasShift && !hasStretch) return samples;
 
   const { start: activeStart, end: activeEnd } = findActiveSpeechBounds(samples, sampleRate);
   const activeLen = Math.max(1, activeEnd - activeStart);
@@ -166,36 +167,91 @@ export function applyToneContourToAudio(
   const weights = spans.map((s) => spanTimingWeight(s.text));
   const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
 
-  const boundaries: { start: number; end: number; ratio: number }[] = [];
-  let cursor = activeStart;
+  interface SegmentMap {
+    inStart: number;
+    inEnd: number;
+    outStart: number;
+    outEnd: number;
+    ratio: number;
+    durationScale: number;
+  }
+
+  const activeSegments: SegmentMap[] = [];
+  let inCursor = activeStart;
+  let outCursor = activeStart;
+
   for (let i = 0; i < spans.length; i++) {
-    const spanLen = (weights[i] / totalWeight) * activeLen;
-    const end = i === spans.length - 1 ? activeEnd : cursor + spanLen;
+    const spanInLen = (weights[i] / totalWeight) * activeLen;
+    const inEnd = i === spans.length - 1 ? activeEnd : inCursor + spanInLen;
+    const rawScale = Number(spans[i].durationScale);
+    const durationScale = Number.isFinite(rawScale) ? Math.min(3.4, Math.max(0.75, rawScale)) : 1.0;
     const clampedPct = Math.min(48, Math.max(-38, spans[i].pitchPct));
     const ratio = Math.min(1.5, Math.max(0.62, 1 + clampedPct / 100));
-    boundaries.push({ start: cursor, end, ratio });
-    cursor = end;
+
+    const spanOutLen = (inEnd - inCursor) * durationScale;
+    const outEnd = outCursor + spanOutLen;
+
+    activeSegments.push({
+      inStart: inCursor,
+      inEnd,
+      outStart: outCursor,
+      outEnd,
+      ratio,
+      durationScale,
+    });
+
+    inCursor = inEnd;
+    outCursor = outEnd;
   }
+
+  const allSegments: SegmentMap[] = [];
+  if (activeStart > 0) {
+    allSegments.push({
+      inStart: 0,
+      inEnd: activeStart,
+      outStart: 0,
+      outEnd: activeStart,
+      ratio: 1.0,
+      durationScale: 1.0,
+    });
+  }
+  allSegments.push(...activeSegments);
+  const postLen = samples.length - activeEnd;
+  if (postLen > 0) {
+    allSegments.push({
+      inStart: activeEnd,
+      inEnd: samples.length,
+      outStart: outCursor,
+      outEnd: outCursor + postLen,
+      ratio: 1.0,
+      durationScale: 1.0,
+    });
+  }
+
+  const totalOutLen = Math.max(
+    samples.length > 0 ? 512 : 0,
+    Math.round(allSegments[allSegments.length - 1]?.outEnd ?? samples.length)
+  );
 
   const fadeMs = smoothness === 'crisp' ? 18 : smoothness === 'slow' ? 68 : 42;
   const halfFade = Math.floor((sampleRate * fadeMs) / 1000 / 2);
 
-  const ratioAtSample = (idx: number): number => {
-    if (idx <= activeStart) return boundaries[0].ratio;
-    if (idx >= activeEnd) return boundaries[boundaries.length - 1].ratio;
+  const ratioAtInput = (inIdx: number): number => {
+    if (inIdx <= activeStart) return activeSegments[0].ratio;
+    if (inIdx >= activeEnd) return activeSegments[activeSegments.length - 1].ratio;
 
-    for (let i = 0; i < boundaries.length; i++) {
-      const seg = boundaries[i];
-      if (idx >= seg.start && idx <= seg.end) {
-        if (i < boundaries.length - 1 && seg.end - idx < halfFade) {
-          const next = boundaries[i + 1];
-          const t = (idx - (seg.end - halfFade)) / Math.max(1, halfFade * 2);
+    for (let i = 0; i < activeSegments.length; i++) {
+      const seg = activeSegments[i];
+      if (inIdx >= seg.inStart && inIdx <= seg.inEnd) {
+        if (i < activeSegments.length - 1 && seg.inEnd - inIdx < halfFade) {
+          const next = activeSegments[i + 1];
+          const t = (inIdx - (seg.inEnd - halfFade)) / Math.max(1, halfFade * 2);
           const alpha = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t)));
           return seg.ratio * (1 - alpha) + next.ratio * alpha;
         }
-        if (i > 0 && idx - seg.start < halfFade) {
-          const prev = boundaries[i - 1];
-          const t = (idx - (seg.start - halfFade)) / Math.max(1, halfFade * 2);
+        if (i > 0 && inIdx - seg.inStart < halfFade) {
+          const prev = activeSegments[i - 1];
+          const t = (inIdx - (seg.inStart - halfFade)) / Math.max(1, halfFade * 2);
           const alpha = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t)));
           return prev.ratio * (1 - alpha) + seg.ratio * alpha;
         }
@@ -203,6 +259,21 @@ export function applyToneContourToAudio(
       }
     }
     return 1.0;
+  };
+
+  const mapOutToIn = (outIdx: number): { srcPos: number; durationScale: number } => {
+    for (let i = 0; i < allSegments.length; i++) {
+      const seg = allSegments[i];
+      if (outIdx <= seg.outEnd || i === allSegments.length - 1) {
+        const spanOut = Math.max(1e-6, seg.outEnd - seg.outStart);
+        const u = Math.min(1, Math.max(0, (outIdx - seg.outStart) / spanOut));
+        return {
+          srcPos: seg.inStart + u * (seg.inEnd - seg.inStart),
+          durationScale: seg.durationScale,
+        };
+      }
+    }
+    return { srcPos: outIdx, durationScale: 1.0 };
   };
 
   let winSize = Math.round(sampleRate * 0.03);
@@ -215,10 +286,10 @@ export function applyToneContourToAudio(
     hann[k] = 0.5 * (1 - Math.cos((2 * Math.PI * k) / (winSize - 1)));
   }
 
-  const out = new Float32Array(samples.length);
-  const norm = new Float32Array(samples.length);
+  const out = new Float32Array(totalOutLen);
+  const norm = new Float32Array(totalOutLen);
   const grain = new Float32Array(winSize);
-  const searchRadius = Math.min(44, Math.floor(hop * 0.45));
+  const searchRadius = Math.min(48, Math.floor(hop * 0.5));
   const corrLen = Math.min(hop, 96);
 
   const sampleLinear = (pos: number): number => {
@@ -229,22 +300,24 @@ export function applyToneContourToAudio(
     return samples[i0] * (1 - frac) + samples[i0 + 1] * frac;
   };
 
-  for (let center = 0; center < samples.length; center += hop) {
-    const r = ratioAtSample(center);
+  for (let outCenter = 0; outCenter < totalOutLen; outCenter += hop) {
+    const { srcPos, durationScale } = mapOutToIn(outCenter);
+    const r = ratioAtInput(srcPos);
+    const needsAlign = Math.abs(r - 1.0) >= 0.02 || Math.abs(durationScale - 1.0) >= 0.05;
 
     let bestDelta = 0;
-    if (center >= halfW + corrLen && Math.abs(r - 1.0) >= 0.02) {
+    if (outCenter >= halfW + corrLen && needsAlign) {
       let bestScore = -Infinity;
+      const outBase = outCenter - halfW;
       for (let delta = -searchRadius; delta <= searchRadius; delta += 2) {
         let dot = 0;
         let energyRef = 0;
         let energyCand = 0;
-        const outBase = center - halfW;
         for (let k = 0; k < corrLen; k++) {
           const outIdx = outBase + k;
-          if (outIdx < 0 || outIdx >= samples.length) continue;
+          if (outIdx < 0 || outIdx >= totalOutLen) continue;
           const refVal = norm[outIdx] > 1e-6 ? out[outIdx] / norm[outIdx] : 0;
-          const candVal = sampleLinear(center + delta + (k - halfW) * r);
+          const candVal = sampleLinear(srcPos + delta + (k - halfW) * r);
           dot += refVal * candVal;
           energyRef += refVal * refVal;
           energyCand += candVal * candVal;
@@ -259,21 +332,23 @@ export function applyToneContourToAudio(
     }
 
     for (let k = 0; k < winSize; k++) {
-      grain[k] = sampleLinear(center + bestDelta + (k - halfW) * r) * hann[k];
+      grain[k] = sampleLinear(srcPos + bestDelta + (k - halfW) * r) * hann[k];
     }
 
-    const outStart = center - halfW;
+    const outStart = outCenter - halfW;
     for (let k = 0; k < winSize; k++) {
       const dest = outStart + k;
-      if (dest >= 0 && dest < samples.length) {
+      if (dest >= 0 && dest < totalOutLen) {
         out[dest] += grain[k];
         norm[dest] += hann[k];
       }
     }
   }
 
-  for (let i = 0; i < samples.length; i++) {
-    out[i] = norm[i] > 1e-6 ? out[i] / norm[i] : samples[i];
+  for (let i = 0; i < totalOutLen; i++) {
+    if (norm[i] > 1e-6) {
+      out[i] /= norm[i];
+    }
   }
 
   return out;
@@ -346,7 +421,7 @@ export function encodeWav16Mono(samples: Float32Array, sampleRate: number): Buff
  */
 function normalizeForMmsAka(input: string, vocab: Record<string, number>): string {
   const s = input
-    .replace(/[↑→↓·]/g, '')
+    .replace(/[↑→↓·ː]/g, '')
     .toLowerCase()
     .replace(/[“”"()[\]]/g, ' ')
     .replace(/[—–]/g, ', ')
@@ -378,7 +453,7 @@ export async function synthesizeMmsAka(
   }
 ): Promise<Buffer> {
   const { session, vocab } = await getMmsEngine();
-  const cleanText = text.replace(/[↑→↓·]/g, '').trim();
+  const cleanText = text.replace(/[↑→↓·ː]/g, '').trim();
 
   const rawSentences = cleanText
     .split(/[.!?\n]+/)
@@ -447,7 +522,7 @@ export async function synthesizeKasanomaPiper(
   const noiseScale = config.inference?.noise_scale ?? 0.667;
   const noiseW = config.inference?.noise_w ?? 0.8;
 
-  const cleanText = text.replace(/[↑→↓·]/g, '').trim();
+  const cleanText = text.replace(/[↑→↓·ː]/g, '').trim();
 
   const rawSentences = cleanText
     .split(/[.!?\n]+/)

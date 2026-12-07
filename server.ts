@@ -471,7 +471,7 @@ async function startServer() {
 
     const rawSpans = Array.isArray(req.body?.toneSpans) ? req.body.toneSpans.slice(0, 120) : [];
     const toneSpans = rawSpans
-      .filter((s: unknown): s is { text: string; pitchPct: number } =>
+      .filter((s: unknown): s is { text: string; pitchPct: number; durationScale?: number } =>
         Boolean(
           s &&
             typeof s === 'object' &&
@@ -479,9 +479,12 @@ async function startServer() {
             typeof (s as { pitchPct?: unknown }).pitchPct === 'number'
         )
       )
-      .map((s: { text: string; pitchPct: number }) => ({
+      .map((s: { text: string; pitchPct: number; durationScale?: number }) => ({
         text: s.text.slice(0, 120),
         pitchPct: Number.isFinite(s.pitchPct) ? Math.min(48, Math.max(-38, s.pitchPct)) : 0,
+        durationScale: Number.isFinite(Number(s.durationScale))
+          ? Math.min(3.4, Math.max(0.75, Number(s.durationScale)))
+          : 1.0,
       }));
 
     const smoothness =
@@ -522,7 +525,7 @@ async function startServer() {
 
     const rawSpans = Array.isArray(req.body?.toneSpans) ? req.body.toneSpans.slice(0, 120) : [];
     const toneSpans = rawSpans
-      .filter((s: unknown): s is { text: string; pitchPct: number } =>
+      .filter((s: unknown): s is { text: string; pitchPct: number; durationScale?: number } =>
         Boolean(
           s &&
             typeof s === 'object' &&
@@ -530,9 +533,12 @@ async function startServer() {
             typeof (s as { pitchPct?: unknown }).pitchPct === 'number'
         )
       )
-      .map((s: { text: string; pitchPct: number }) => ({
+      .map((s: { text: string; pitchPct: number; durationScale?: number }) => ({
         text: s.text.slice(0, 120),
         pitchPct: Number.isFinite(s.pitchPct) ? Math.min(48, Math.max(-38, s.pitchPct)) : 0,
+        durationScale: Number.isFinite(Number(s.durationScale))
+          ? Math.min(3.4, Math.max(0.75, Number(s.durationScale)))
+          : 1.0,
       }));
 
     const smoothness =
