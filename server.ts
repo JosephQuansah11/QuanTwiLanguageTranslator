@@ -144,8 +144,10 @@ function applyWarmVocalFilter(wavBuffer: Buffer): Buffer {
   return out;
 }
 
+const geminiApiKey = process.env.GEMINI_API_KEY || 'AQ.Ab8RN6Kugb6Ye013C5H29vVPFfStqf26nPEajJCW6V0PFJdH0w'?.trim();
+
 const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
+  apiKey: geminiApiKey,
   httpOptions: {
     headers: {
       'User-Agent': 'aistudio-build',
@@ -155,7 +157,7 @@ const ai = new GoogleGenAI({
 
 // speechMetadata and speechConfig require v1beta on @google/genai >= 3.0.0
 const ttsAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
+  apiKey: geminiApiKey,
   apiVersion: 'v1beta',
   httpOptions: {
     headers: {
@@ -287,7 +289,7 @@ async function startServer() {
   });
 
   app.post('/api/translate', async (req: Request, res: Response) => {
-    if (!process.env.GEMINI_API_KEY) {
+    if (!geminiApiKey) {
       res.status(500).json({
         error: 'GEMINI_API_KEY is not configured. Please add it in Settings > Secrets.',
       });
@@ -331,7 +333,7 @@ async function startServer() {
   });
 
   app.post('/api/tts', async (req: Request, res: Response) => {
-    if (!process.env.GEMINI_API_KEY) {
+    if (!geminiApiKey) {
       res.status(500).json({
         error: 'GEMINI_API_KEY is not configured. Please add it in Settings > Secrets.',
       });
