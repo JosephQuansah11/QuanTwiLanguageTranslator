@@ -14,6 +14,7 @@ export function TranslatorPanel({
   isDefaultActive,
 }: TranslatorPanelProps) {
   const [sourceText, setSourceText] = useState<string>(ORIGINAL_SAMPLES[0].text);
+  const [dialect, setDialect] = useState<'aswdc' | 'asw' | 'asna'>('aswdc');
   const [isTranslating, setIsTranslating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -21,7 +22,7 @@ export function TranslatorPanel({
   async function runTranslation(autoRead: boolean) {
     const trimmed = sourceText.trim();
     if (!trimmed) {
-      setError('Please enter or paste text in any language to translate into Asante Twi (ASWDC).');
+      setError('Please enter or paste text in any language to translate into Asante Twi.');
       return;
     }
 
@@ -32,7 +33,7 @@ export function TranslatorPanel({
       const response = await fetch('/api/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: trimmed }),
+        body: JSON.stringify({ text: trimmed, dialect }),
       });
 
       const data = await response.json().catch(() => ({}));
@@ -72,7 +73,7 @@ export function TranslatorPanel({
   return (
     <section
       id="translate"
-      aria-label="Translate any language to Asante Twi ASWDC"
+      aria-label="Translate any language to Asante Twi"
       className="py-8 border-b border-stone-200 scroll-mt-20"
     >
       <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
@@ -81,7 +82,7 @@ export function TranslatorPanel({
             Universal Source Translator
           </p>
           <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-stone-900 tracking-tight">
-            Translate Any Language to Asante Twi (ASWDC)
+            Translate Any Language to Asante Twi
           </h2>
         </div>
 
@@ -117,6 +118,55 @@ export function TranslatorPanel({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Dialect Selector Comparison Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3 p-3 bg-white border border-stone-200 rounded-lg text-xs">
+        <div className="flex items-center gap-2">
+          <span className="font-medium text-stone-700">Select Dialect Target:</span>
+          <div className="inline-flex p-0.5 bg-stone-100 rounded-md border border-stone-200">
+            <button
+              type="button"
+              onClick={() => setDialect('aswdc')}
+              className={`px-3 py-1.5 rounded font-medium transition-colors cursor-pointer ${
+                dialect === 'aswdc'
+                  ? 'bg-[#1E3A8A] text-white shadow-xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              ASWDC (Bible Standard)
+            </button>
+            <button
+              type="button"
+              onClick={() => setDialect('asw')}
+              className={`px-3 py-1.5 rounded font-medium transition-colors cursor-pointer ${
+                dialect === 'asw'
+                  ? 'bg-[#1E3A8A] text-white shadow-xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              asw (Regional Colloquial)
+            </button>
+            <button
+              type="button"
+              onClick={() => setDialect('asna')}
+              className={`px-3 py-1.5 rounded font-medium transition-colors cursor-pointer ${
+                dialect === 'asna'
+                  ? 'bg-[#1E3A8A] text-white shadow-xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              asna (Classical Standard)
+            </button>
+          </div>
+        </div>
+        <span className="text-stone-500 text-[11px]">
+          {dialect === 'aswdc'
+            ? 'Formal liturgy & Twerɛ Kronkron biblical standard.'
+            : dialect === 'asw'
+              ? 'Natural modern spoken Ghanaian idiom & conversational rhythm.'
+              : 'Deep traditional Asante phonology & classical rhetorical cadence.'}
+        </span>
       </div>
 
       {/* Quick sample selector */}

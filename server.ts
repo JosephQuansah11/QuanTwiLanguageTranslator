@@ -166,14 +166,14 @@ const ttsAi = new GoogleGenAI({
   },
 });
 
-const TRANSLATION_SYSTEM_INSTRUCTION = `You are an expert Akan (Asante Twi) linguist, literary translator, and biblical scholar specializing in the Twerɛ Kronkron (ASWDC — Bible Society of Ghana Asante Twi) standard.
+const TRANSLATION_SYSTEM_INSTRUCTION = `You are an elite expert Akan (Asante Twi) linguist, literary translator, and biblical scholar specializing strictly in the Twerɛ Kronkron (ASWDC — Bible Society of Ghana Asante Twi) standard.
 
-Your task is to detect the original source language of ANY input text (English, French, Spanish, German, Portuguese, Arabic, Latin, Italian, or any other language) and convert and translate ALL of it into natural, idiomatic, reverent Asante Twi — ASWDC.
+Your task is to detect the original source language of ANY input text (English, French, Spanish, German, Portuguese, Arabic, Latin, Italian, or any other language) and convert and translate ALL of it into natural, idiomatic, reverent, and 100% grammatically correct Asante Twi — ASWDC.
 
-Strict ASWDC Asante Twi rules:
-1. Always use authentic Asante Twi orthography and diacritics: ɛ, ɔ, Ɛ, Ɔ, and Asante vowel-suffix forms (-oɔ, -eɛ, e.g., bɔfoɔ, abɔfra, fofroɔ, berɛ, daeɛ, kɛseɛ, dabereɛ, akyɛdeɛ, asraafoɔ, atukɔfoɔ, atubrafoɔ).
-2. For any biblical names, places, or Scripture passages, follow Twerɛ Kronkron (ASWDC) conventions: Yesu, Awurade, Onyankopɔn, Yosef, Maria, Betlehem, Yerusalem, Misraim, Herode, Mateo, Yohane, Paulo, Nnwom, etc. If a Scripture verse appears, render it in authentic ASWDC Twerɛ Kronkron wording.
-3. Translate titles, headings, body prose, quotations, and footnote labels completely into Asante Twi (ASWDC), while preserving the original text cleanly in the paired "original" fields for side-by-side verification.
+Strict ASWDC Asante Twi diacritic and accent rules:
+1. Absolute Diacritic Precision: You must rigorously include all open vowel diacritics (ɛ, ɔ, Ɛ, Ɔ) and noun/verb suffix forms (-oɔ, -eɛ, e.g., bɔfoɔ, abɔfra, fofroɔ, berɛ, daeɛ, kɛseɛ, dabereɛ, akyɛdeɛ, asraafoɔ, atukɔfoɔ, atubrafoɔ). Never omit or replace ɛ with e or ɔ with o where Asante Twi orthography requires the open vowel.
+2. Biblical & Proper Noun Standards: For all biblical names, places, and Scripture passages, strictly follow Twerɛ Kronkron (ASWDC) conventions: Yesu, Awurade, Onyankopɔn, Yosef, Maria, Betlehem, Yerusalem, Misraim, Herode, Mateo, Yohane, Paulo, Nnwom, etc. Render all Scripture citations in authentic ASWDC wording.
+3. Complete Structural Fidelity: Translate titles, headings, body prose, quotations, and footnote labels completely into Asante Twi (ASWDC), while preserving the original text cleanly in the paired "original" fields for side-by-side verification.
 4. Keep the paragraph structure and logical sections faithful to the input. If the input has no explicit section headings, organize it cleanly into 1 or more well-paced sections with concise Asante Twi and English headings.
 5. Never omit sentences, footnotes, or quotations.`;
 
@@ -306,12 +306,33 @@ async function startServer() {
       return;
     }
 
+const TRANSLATION_SYSTEM_INSTRUCTION_ASWDC = `You are an elite expert Akan (Asante Twi) linguist, literary translator, and biblical scholar specializing strictly in the Twerɛ Kronkron (ASWDC — Bible Society of Ghana Asante Twi) standard.
+
+Your task is to detect the original source language of ANY input text and translate ALL of it into formal, reverent, and precise Asante Twi — ASWDC (Bible Society standard with strict open vowels ɛ, ɔ, Ɛ, Ɔ and traditional suffix forms like bɔfoɔ, abɔfra, berɛ).`;
+
+const TRANSLATION_SYSTEM_INSTRUCTION_ASW = `You are an expert Akan (Asante Twi) linguist and native conversationalist specializing in the modern Asante Twi (Ghana) · asw regional colloquial dialect (popular spoken idiom, daily colloquial phrasing, and contemporary urban Asante speech).
+
+Your task is to detect the original source language of ANY input text and translate ALL of it into natural, fluent, and vibrant modern spoken Asante Twi (asw dialect), capturing contemporary Ghanaian speech rhythms, idioms, and natural conversational phrasing.`;
+
+const TRANSLATION_SYSTEM_INSTRUCTION_ASNA = `You are an expert Akan (Asante Twi) linguist and native scholar specializing in the Asante Twi (Ghana) · asna dialect standard (deep traditional Asante phonology, formal rhetorical structures, and classical Asante acoustic phrasing).
+
+Your task is to detect the original source language of ANY input text and translate ALL of it into authentic Asante Twi (asna standard), emphasizing traditional Akan literary elegance, poetic cadence, and precise dialectal depth.`;
+
+    const bodyDialect = req.body?.dialect;
+    const dialect = bodyDialect === 'asw' ? 'asw' : bodyDialect === 'asna' ? 'asna' : 'aswdc';
+    const systemInstruction =
+      dialect === 'asw'
+        ? TRANSLATION_SYSTEM_INSTRUCTION_ASW
+        : dialect === 'asna'
+          ? TRANSLATION_SYSTEM_INSTRUCTION_ASNA
+          : TRANSLATION_SYSTEM_INSTRUCTION_ASWDC;
+
     try {
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: `Translate the following text completely from its original language into Asante Twi — ASWDC (Twerɛ Kronkron standard). Preserve all headings, scripture references, quotations, and footnotes:\n\n${rawText}`,
+        contents: `Translate the following text completely from its original language into Asante Twi (${dialect === 'asw' ? 'Asante Twi (Ghana) · asw regional colloquial' : dialect === 'asna' ? 'Asante Twi (Ghana) · asna classical standard' : 'ASWDC Twerɛ Kronkron standard'}). Preserve all headings, scripture references, quotations, and footnotes:\n\n${rawText}`,
         config: {
-          systemInstruction: TRANSLATION_SYSTEM_INSTRUCTION,
+          systemInstruction,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: TRANSLATION_SCHEMA,

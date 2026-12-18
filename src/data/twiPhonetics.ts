@@ -1283,18 +1283,18 @@ export function convertTwiToEspeakPhonemes(
           : '';
 
     if (isExclamation) {
-      return `<prosody pitch="+14%" range="+75%" rate="91%" volume="+2dB"><emphasis level="strong">${inner}!</emphasis></prosody>${terminalPause}`;
+      return `<prosody pitch="+4%" range="+25%" rate="96%" volume="+1dB">${inner}!</prosody>${terminalPause}`;
     }
     if (isQuestion) {
-      return `<prosody pitch="+9%" range="+70%" rate="93%">${inner}?</prosody>${terminalPause}`;
+      return `<prosody pitch="+3%" range="+22%" rate="98%">${inner}?</prosody>${terminalPause}`;
     }
     if (isQuote) {
-      return `<prosody pitch="-7%" range="+55%" rate="89%">${inner}.</prosody>${terminalPause}`;
+      return `<prosody pitch="-2%" range="+18%" rate="95%">${inner}.</prosody>${terminalPause}`;
     }
 
-    const pitchShift = sIdx % 3 === 1 ? '-5%' : sIdx % 3 === 2 ? '+5%' : '0%';
-    return `<prosody pitch="${pitchShift}" range="+62%" rate="94%">${inner}${sent.end ? '.' : ''}</prosody>${terminalPause}`;
+    const pitchShift = sIdx % 3 === 1 ? '-2%' : sIdx % 3 === 2 ? '+2%' : '0%';
+    return `<prosody pitch="${pitchShift}" range="+20%" rate="97%">${inner}${sent.end ? '.' : ''}</prosody>${terminalPause}`;
   });
 
-  return `<speak><prosody range="+65%" rate="95%">${ssmlSentences.join(' ')}</prosody></speak>`;
+  return `<speak><prosody range="+22%" rate="97%">${ssmlSentences.join(' ')}</prosody></speak>`;
 }

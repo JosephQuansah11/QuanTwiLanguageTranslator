@@ -434,15 +434,15 @@ export function useTwiSpeech(phonetics: PhoneticsSettings) {
             if (bucket.length === 0) return;
             const phrase = bucket.join(' ');
             const spoken = buildSpokenTwiText(phrase, phoneticsRef.current);
-            const pitch = Math.min(1.85, Math.max(0.45, 1 + currentPitch / 100));
-            const rateMultiplier = Math.min(1.2, Math.max(0.35, 1 / Math.max(0.8, currentScale)));
+            const pitch = Math.min(1.2, Math.max(0.85, 1 + currentPitch / 220));
+            const rateMultiplier = Math.min(1.08, Math.max(0.88, 1 / Math.max(0.85, currentScale)));
             chunks.push({ text: spoken, pitch, rateMultiplier });
             bucket = [];
           };
           for (const span of tonePlan.spans) {
             if (
-              Math.abs(span.pitchPct - currentPitch) >= 3 ||
-              Math.abs(span.durationScale - currentScale) >= 0.1
+              Math.abs(span.pitchPct - currentPitch) >= 4 ||
+              Math.abs(span.durationScale - currentScale) >= 0.15
             ) {
               flushChunk();
               currentPitch = span.pitchPct;
